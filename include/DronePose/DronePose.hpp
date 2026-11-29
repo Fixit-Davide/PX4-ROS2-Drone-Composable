@@ -18,6 +18,8 @@ Copyright 2023 Lance Drone Team
 #include "nav_msgs/msg/path.hpp"
 #include "visualization_msgs/msg/marker.hpp"
 
+#include "DronePose/px4_clock.hpp"
+
 namespace px4_autonav
 {
 
@@ -35,6 +37,13 @@ class DronePose : public rclcpp::Node {
     double path_min_dist;
     std::size_t path_max_poses;
     std::string base_frame, child_frame;
+    // stamp: "px4" stamps the pose with the time PX4 measured it (timestamp_sample, mapped to
+    // ROS time by px4_clock); "receive" with the time it arrived here (late by the transport).
+    bool stamp_px4{true};
+    Px4Clock px4_clock;
+    bool clock_logged{false};
+    double age_sum_ms{0.0};
+    int age_count{0};
 
     std::shared_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
     rclcpp::Subscription<px4_msgs::msg::VehicleOdometry>::SharedPtr vehicle_odom_sub_;

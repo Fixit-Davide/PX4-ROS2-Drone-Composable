@@ -10,6 +10,7 @@ Copyright 2023 Lance Drone Team
 #include <cstdlib>
 #include <memory>
 #include <cassert>
+#include <stdexcept>
 #include <rclcpp/qos.hpp>
 #include "DronePose/DronePose.hpp"
 
@@ -32,6 +33,11 @@ namespace px4_autonav{
     pub_path = declare_parameter<bool>("pub.path", false);
     path_min_dist = declare_parameter<double>("path.min_dist", 0.1);
     path_max_poses = static_cast<std::size_t>(declare_parameter<int>("path.max_poses", 2000));
+    const std::string stamp = declare_parameter<std::string>("stamp", "px4");
+    if (stamp != "px4" && stamp != "receive") {
+      throw std::invalid_argument("stamp must be \"px4\" or \"receive\"");
+    }
+    stamp_px4 = stamp == "px4";
     // topics:
     auto qos = rclcpp::QoS(rclcpp::KeepLast(5), rmw_qos_profile_sensor_data);
     vehicle_odom_sub_ = create_subscription<VehicleOdometry>(
@@ -51,7 +57,30 @@ void DronePose::position_cb(
 {
   geometry_msgs::msg::PoseStamped pose_msg;
   visualization_msgs::msg::Marker arrow_velocity_msg;
-  rclcpp::Time time = get_clock()->now();
+  const rclcpp::Time received = get_clock()->now();
+  rclcpp::Time time = received;
+  // With use_sim_time the ROS clock reads 0 until /clock arrives: nothing to map to yet.
+  if (stamp_px4 && received.nanoseconds() > 0) {
+    // The pose is that of timestamp_sample, not of now: the lidar scans are placed with the
+    // pose of when they were taken, not one that is late by the PX4 -> ROS transport.
+    px4_clock.observe(odom_msg->timestamp, received.nanoseconds());
+    const auto sample_ns = px4_clock.toRos(
+      odom_msg->timestamp_sample ? odom_msg->timestamp_sample : odom_msg->timestamp);
+    if (sample_ns && *sample_ns > 0 && *sample_ns <= received.nanoseconds()) {
+      time = rclcpp::Time(*sample_ns, received.get_clock_type());
+    }
+    // Once, after a while: how much older than their arrival the stamps are on average
+    // (PX4 sample to ROS receipt, less the smallest transport delay the offset absorbs).
+    if (!clock_logged && px4_clock.valid()) {
+      age_sum_ms += (received - time).seconds() * 1e3;
+      if (++age_count == 500) {
+        clock_logged = true;
+        RCLCPP_INFO(
+          get_logger(), "Stamping poses with PX4's timestamp_sample: %.1f ms before their arrival on average",
+          age_sum_ms / age_count);
+      }
+    }
+  }
   if(pub_pose){
     pose_msg.header.frame_id = base_frame;
     pose_msg.header.stamp = time;
