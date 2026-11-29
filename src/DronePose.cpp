@@ -49,7 +49,6 @@ namespace px4_autonav{
 void DronePose::position_cb(
   const px4_msgs::msg::VehicleOdometry::SharedPtr odom_msg) 
 {
-  steady_clock::time_point begin = steady_clock::now();
   geometry_msgs::msg::PoseStamped pose_msg;
   visualization_msgs::msg::Marker arrow_velocity_msg;
   rclcpp::Time time = get_clock()->now();
@@ -123,10 +122,6 @@ void DronePose::position_cb(
   tf.transform.rotation.z = -odom_msg->q[3];
   tf.transform.rotation.w = odom_msg->q[0];
   tf_broadcaster_->sendTransform(tf);
-  steady_clock::time_point end = steady_clock::now();
-  // RCLCPP_INFO(
-  //   get_logger(), "[Time passed] = %ld [ms]",
-  //   duration_cast<milliseconds>(end - begin).count());
 }
 
 }  // px4_autonav
